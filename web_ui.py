@@ -13,6 +13,23 @@ st.title("Passerelles Website Explorer")
 st.caption("Ask questions from all_pages_data.json in your browser")
 
 
+def get_answer_result(qa: WebsiteQA, question: str, output_language: str) -> dict:
+    # Backward compatibility for environments that still run an older WebsiteQA class.
+    if hasattr(qa, "ask_with_metadata"):
+        return qa.ask_with_metadata(question, output_language=output_language)
+
+    answer_text = qa.ask(question, output_language=output_language)
+    return {
+        "success": True,
+        "data": {
+            "answer_text": answer_text,
+            "confidence": None,
+            "source": None,
+            "other_possible_pages": [],
+        },
+    }
+
+
 def render_assistant_metadata(metadata: dict):
     if not metadata:
         return
@@ -70,7 +87,7 @@ for i, prompt in enumerate(quick_prompts):
     if quick_cols[i % len(quick_cols)].button(prompt, use_container_width=True):
         st.session_state.messages.append({"role": "user", "content": prompt})
         with st.spinner("Generating answer..."):
-            result = qa.ask_with_metadata(prompt, output_language=output_language)
+            result = get_answer_result(qa, prompt, output_language)
 
         if result.get("success"):
             data = result.get("data", {})
@@ -104,7 +121,7 @@ user_question = st.chat_input("Ask about sections, contacts, values, or training
 if user_question:
     st.session_state.messages.append({"role": "user", "content": user_question})
     with st.spinner("Generating answer..."):
-        result = qa.ask_with_metadata(user_question, output_language=output_language)
+        result = get_answer_result(qa, user_question, output_language)
 
     if result.get("success"):
         data = result.get("data", {})
