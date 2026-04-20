@@ -214,10 +214,50 @@ class WebsiteQA:
 			"phones": phone_matches[:3],
 		}
 
+	def _confidence_score(self, question: str, page: dict, heading_score: int, paragraphs: list) -> int:
+		query_tokens = self._tokenize(question)
+		if not query_tokens:
+			return 0
+
+		title = page.get("title", "")
+		url = page.get("url", "")
+		headings = page.get("headings", [])
+		page_tokens = self._tokenize(" ".join([title, url, " ".join(headings)]))
+		page_overlap = len(query_tokens & page_tokens)
+
+		paragraph_overlap = 0
+		for paragraph in paragraphs:
+			p_tokens = self._tokenize(paragraph)
+			paragraph_overlap = max(paragraph_overlap, len(query_tokens & p_tokens))
+
+		score = (page_overlap * 2) + max(0, heading_score) + paragraph_overlap
+		return min(100, max(0, score * 5))
+
+	@staticmethod
+	def _confidence_label(score: int) -> str:
+		if score >= 70:
+			return "High"
+		if score >= 40:
+			return "Medium"
+		return "Low"
+
 	def ask(self, question: str, output_language: str = "en") -> str:
+		result = self.ask_with_metadata(question, output_language=output_language)
+		if not result.get("success"):
+			error = result.get("error", {})
+			return error.get("message", "An unexpected error occurred.")
+		return result.get("data", {}).get("answer_text", "")
+
+	def ask_with_metadata(self, question: str, output_language: str = "en") -> dict:
 		question = question.strip()
 		if not question:
-			return "Please type a question."
+			return {
+				"success": False,
+				"error": {
+					"code": "VALIDATION_FAILED",
+					"message": "Please type a question.",
+				},
+			}
 
 		q_norm = self._normalize(question)
 
@@ -225,15 +265,34 @@ class WebsiteQA:
 			lines = ["I found these top pages in your JSON data:"]
 			for page in self.pages[:20]:
 				lines.append(f"- {page.get('title', 'Untitled')}\n  {page.get('url', '')}")
-			return "\n".join(lines)
+			answer = "\n".join(lines)
+			if output_language.lower() in {"km", "kh", "khmer"}:
+				translated = self._translate_to_khmer(answer)
+				answer = translated if translated else answer
+
+			return {
+				"success": True,
+				"data": {
+					"answer_text": answer,
+					"confidence": {"label": "Low", "score": 20},
+					"source": None,
+					"other_possible_pages": [],
+				},
+			}
 
 		matched_pages = self._best_page_matches(question, top_n=3)
 
 		if not matched_pages:
-			return (
-				"I could not find a strong match in the JSON. "
-				"Try using keywords like 'contact', 'our values', 'training program', or a country name."
-			)
+			return {
+				"success": False,
+				"error": {
+					"code": "NO_MATCH",
+					"message": (
+						"I could not find a strong match in the JSON. "
+						"Try using keywords like 'contact', 'our values', 'training program', or a country name."
+					),
+				},
+			}
 
 		best_page = matched_pages[0]
 		best_heading, heading_score = self._best_heading_match(question, best_page)
@@ -275,8 +334,34 @@ class WebsiteQA:
 			lines.append(f"- {page.get('title', 'Untitled')} ({page.get('url', '')})")
 
 		answer = "\n".join(lines)
+		score = self._confidence_score(question, best_page, heading_score, best_paragraphs)
+		confidence = {
+			"label": self._confidence_label(score),
+			"score": score,
+		}
+		source = {
+			"title": best_page.get("title", "Untitled"),
+			"url": best_page.get("url", ""),
+			"matched_section": best_heading if best_heading and heading_score > 0 else "",
+		}
+		other_pages = [
+			{
+				"title": page.get("title", "Untitled"),
+				"url": page.get("url", ""),
+			}
+			for page in matched_pages[1:]
+		]
+
 		if output_language.lower() in {"km", "kh", "khmer"}:
 			translated = self._translate_to_khmer(answer)
-			return translated if translated else answer
+			answer = translated if translated else answer
 
-		return answer
+		return {
+			"success": True,
+			"data": {
+				"answer_text": answer,
+				"confidence": confidence,
+				"source": source,
+				"other_possible_pages": other_pages,
+			},
+		}

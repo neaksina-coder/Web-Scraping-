@@ -12,6 +12,27 @@ st.set_page_config(
 st.title("Passerelles Website Explorer")
 st.caption("Ask questions from all_pages_data.json in your browser")
 
+
+def render_assistant_metadata(metadata: dict):
+    if not metadata:
+        return
+
+    confidence = metadata.get("confidence") or {}
+    source = metadata.get("source") or {}
+
+    label = confidence.get("label")
+    score = confidence.get("score")
+    if label and score is not None:
+        st.caption(f"Confidence: {label} ({score}/100)")
+
+    with st.expander("Source citation", expanded=False):
+        if source.get("title"):
+            st.markdown(f"**Page:** {source['title']}")
+        if source.get("matched_section"):
+            st.markdown(f"**Section:** {source['matched_section']}")
+        if source.get("url"):
+            st.markdown(f"**URL:** [{source['url']}]({source['url']})")
+
 with st.expander("Display settings", expanded=True):
     answer_language = st.selectbox(
         "Answer language",
@@ -32,21 +53,43 @@ if "messages" not in st.session_state:
         {
             "role": "assistant",
             "content": "Ask anything about the scraped website data. Example: What is the contact info in Cambodia?",
+            "metadata": None,
         }
     ]
 
-quick_cols = st.columns(3)
+quick_cols = st.columns(2)
 quick_prompts = [
     "What is the contact info in Cambodia?",
     "Show Our Values in the mission page.",
     "What does Vietnam page say about training?",
+    "What does the Cambodia page say about training?",
+     
 ]
 
 for i, prompt in enumerate(quick_prompts):
-    if quick_cols[i].button(prompt, use_container_width=True):
+    if quick_cols[i % len(quick_cols)].button(prompt, use_container_width=True):
         st.session_state.messages.append({"role": "user", "content": prompt})
-        answer = qa.ask(prompt, output_language=output_language)
-        st.session_state.messages.append({"role": "assistant", "content": answer})
+        with st.spinner("Generating answer..."):
+            result = qa.ask_with_metadata(prompt, output_language=output_language)
+
+        if result.get("success"):
+            data = result.get("data", {})
+            st.session_state.messages.append(
+                {
+                    "role": "assistant",
+                    "content": data.get("answer_text", ""),
+                    "metadata": data,
+                }
+            )
+        else:
+            error = result.get("error", {})
+            st.session_state.messages.append(
+                {
+                    "role": "assistant",
+                    "content": error.get("message", "An unexpected error occurred."),
+                    "metadata": None,
+                }
+            )
         st.rerun()
 
 st.divider()
@@ -54,10 +97,31 @@ st.divider()
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
         st.markdown(msg["content"])
+        if msg["role"] == "assistant":
+            render_assistant_metadata(msg.get("metadata"))
 
 user_question = st.chat_input("Ask about sections, contacts, values, or training...")
 if user_question:
     st.session_state.messages.append({"role": "user", "content": user_question})
-    answer = qa.ask(user_question, output_language=output_language)
-    st.session_state.messages.append({"role": "assistant", "content": answer})
+    with st.spinner("Generating answer..."):
+        result = qa.ask_with_metadata(user_question, output_language=output_language)
+
+    if result.get("success"):
+        data = result.get("data", {})
+        st.session_state.messages.append(
+            {
+                "role": "assistant",
+                "content": data.get("answer_text", ""),
+                "metadata": data,
+            }
+        )
+    else:
+        error = result.get("error", {})
+        st.session_state.messages.append(
+            {
+                "role": "assistant",
+                "content": error.get("message", "An unexpected error occurred."),
+                "metadata": None,
+            }
+        )
     st.rerun()
