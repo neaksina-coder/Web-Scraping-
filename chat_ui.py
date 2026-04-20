@@ -8,6 +8,7 @@ from website_qa import DATA_FILE, WebsiteQA
 class WebsiteQAApp:
     def __init__(self, qa_engine: WebsiteQA):
         self.qa = qa_engine
+        self.output_language = tk.StringVar(value="km")
 
         self.colors = {
             "bg": "#0f172a",
@@ -218,7 +219,7 @@ class WebsiteQAApp:
         self._append_message("You", question)
 
         try:
-            answer = self.qa.ask(question)
+            answer = self.qa.ask(question, output_language=self.output_language.get())
         except Exception as error:
             answer = f"Error while answering: {error}"
 

@@ -20,6 +20,7 @@ class WebsiteQA:
 
 		with data_path.open("r", encoding="utf-8") as file:
 			self.pages = json.load(file)
+		self._khmer_cache = {}
 
 		if not isinstance(self.pages, list):
 			raise ValueError("JSON data must be a list of page objects")
@@ -32,6 +33,50 @@ class WebsiteQA:
 	def _tokenize(text: str) -> set:
 		words = re.findall(r"[a-zA-Z0-9]+", text.lower())
 		return {w for w in words if len(w) > 2 and w not in STOP_WORDS}
+
+	@staticmethod
+	def _chunk_lines_for_translation(lines, max_chars: int = 2200):
+		chunks = []
+		current = []
+		current_len = 0
+
+		for line in lines:
+			line_len = len(line) + 1
+			if current and current_len + line_len > max_chars:
+				chunks.append("\n".join(current))
+				current = [line]
+				current_len = line_len
+			else:
+				current.append(line)
+				current_len += line_len
+
+		if current:
+			chunks.append("\n".join(current))
+
+		return chunks
+
+	def _translate_to_khmer(self, text: str) -> str:
+		if text in self._khmer_cache:
+			return self._khmer_cache[text]
+
+		try:
+			from deep_translator import GoogleTranslator
+		except Exception:
+			return text
+
+		translator = GoogleTranslator(source="auto", target="km")
+		chunks = self._chunk_lines_for_translation(text.splitlines())
+		translated_chunks = []
+
+		for chunk in chunks:
+			try:
+				translated_chunks.append(translator.translate(chunk))
+			except Exception:
+				translated_chunks.append(chunk)
+
+		translated_text = "\n".join(translated_chunks)
+		self._khmer_cache[text] = translated_text
+		return translated_text
 
 	def _best_page_matches(self, query: str, top_n: int = 3):
 		query_tokens = self._tokenize(query)
@@ -169,7 +214,7 @@ class WebsiteQA:
 			"phones": phone_matches[:3],
 		}
 
-	def ask(self, question: str) -> str:
+	def ask(self, question: str, output_language: str = "en") -> str:
 		question = question.strip()
 		if not question:
 			return "Please type a question."
@@ -229,4 +274,9 @@ class WebsiteQA:
 		for page in matched_pages[1:]:
 			lines.append(f"- {page.get('title', 'Untitled')} ({page.get('url', '')})")
 
-		return "\n".join(lines)
+		answer = "\n".join(lines)
+		if output_language.lower() in {"km", "kh", "khmer"}:
+			translated = self._translate_to_khmer(answer)
+			return translated if translated else answer
+
+		return answer
