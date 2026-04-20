@@ -1,6 +1,6 @@
 import streamlit as st
 
-from chat_ui import DATA_FILE, WebsiteQA
+from website_qa import DATA_FILE, WebsiteQA
 
 
 st.set_page_config(
